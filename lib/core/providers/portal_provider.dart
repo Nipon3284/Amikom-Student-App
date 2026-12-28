@@ -10,6 +10,7 @@ import '../models/jadwal_item.dart';
 import '../models/krs_item.dart';
 import '../models/khs_item.dart';
 import '../models/presensi_model.dart';
+import '../models/ujian_item.dart';
 import '../utils/academic_period_helper.dart';
 
 // Foundation Providers
@@ -137,6 +138,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   void resetDataState() {
     _ref.read(profileNotifierProvider.notifier).reset();
     _ref.read(jadwalNotifierProvider.notifier).reset();
+    _ref.read(ujianUtsProvider.notifier).reset();
+    _ref.read(ujianUasProvider.notifier).reset();
     _ref.read(krsNotifierProvider.notifier).reset();
     _ref.read(khsNotifierProvider.notifier).reset();
     _ref.read(unvalidatedPresensiProvider.notifier).reset();
@@ -304,6 +307,62 @@ final jadwalNotifierProvider =
   final client = ref.watch(portalClientProvider);
   final cache = ref.watch(cacheServiceProvider);
   return JadwalNotifier(client, cache, ref);
+});
+
+// Jadwal Ujian State (per jenis: uts | uas | skripsi)
+class UjianNotifier extends StateNotifier<AsyncValue<List<UjianItem>>> {
+  final PortalClient _client;
+  final CacheService _cache;
+  final Ref _ref;
+  final String jenis;
+
+  UjianNotifier(this._client, this._cache, this._ref, {required this.jenis})
+      : super(const AsyncValue.loading()) {
+    final npm = _ref.read(authNpmProvider);
+    if (npm != null) {
+      final cached = _cache.getJadwalUjian(npm, jenis: jenis);
+      if (cached != null) {
+        state = AsyncValue.data(cached);
+      }
+    }
+  }
+
+  void reset() {
+    state = const AsyncValue.loading();
+  }
+
+  Future<void> fetch() async {
+    final npm = _ref.read(authNpmProvider);
+    if (npm == null) return;
+    try {
+      final items = await _client.fetchJadwalUjian(jenis: jenis);
+      await _cache.saveJadwalUjian(npm, jenis, items);
+      state = AsyncValue.data(items);
+    } catch (e, st) {
+      if (!state.hasValue) {
+        state = AsyncValue.error(e, st);
+      }
+    }
+  }
+
+  DateTime? get lastUpdated =>
+      _ref.read(authNpmProvider) != null
+          ? _cache.getJadwalUjianUpdated(_ref.read(authNpmProvider)!, jenis: jenis)
+          : null;
+}
+
+final ujianUtsProvider =
+    StateNotifierProvider<UjianNotifier, AsyncValue<List<UjianItem>>>((ref) {
+  final client = ref.watch(portalClientProvider);
+  final cache = ref.watch(cacheServiceProvider);
+  return UjianNotifier(client, cache, ref, jenis: 'uts');
+});
+
+final ujianUasProvider =
+    StateNotifierProvider<UjianNotifier, AsyncValue<List<UjianItem>>>((ref) {
+  final client = ref.watch(portalClientProvider);
+  final cache = ref.watch(cacheServiceProvider);
+  return UjianNotifier(client, cache, ref, jenis: 'uas');
 });
 
 

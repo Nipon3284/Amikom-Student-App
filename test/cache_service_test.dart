@@ -6,6 +6,7 @@ import 'package:amikom_student/core/storage/cache_service.dart';
 import 'package:amikom_student/core/models/student_profile.dart';
 import 'package:amikom_student/core/models/jadwal_item.dart';
 import 'package:amikom_student/core/models/khs_item.dart';
+import 'package:amikom_student/core/models/ujian_item.dart';
 
 StudentProfile _profile(String npm) => StudentProfile(
       npm: npm,
@@ -114,6 +115,43 @@ void main() {
       expect(cache.getProfile('111111'), isNull);
       expect(cache.getJadwal('111111'), isNull);
       expect(cache.getProfile('222222'), isNotNull);
+    });
+  });
+
+  group('CacheService jadwal ujian', () {
+    UjianItem uji(String jenis) => UjianItem(
+          kodeMk: 'X1',
+          namaMk: 'MK Ujian',
+          tanggal: '10-01-2027',
+          tanggalDate: DateTime(2027, 1, 10),
+          hari: 'Senin',
+          ruang: 'R1',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
+          noKursi: 1,
+          noRef: 1,
+          cekMbkm: false,
+          jenis: jenis,
+        );
+
+    test('UTS dan UAS tersimpan terpisah per jenis', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final cache = CacheService(prefs);
+
+      await cache.saveJadwalUjian('111', 'uts', [uji('uts')]);
+      await cache.saveJadwalUjian('111', 'uas', [uji('uas')]);
+
+      expect(cache.getJadwalUjian('111', jenis: 'uts')!.first.namaMk, 'MK Ujian');
+      expect(cache.getJadwalUjian('111', jenis: 'uas')!.first.jenis, 'uas');
+      expect(cache.getJadwalUjian('222', jenis: 'uts'), isNull);
+    });
+
+    test('clearUser ikut menghapus cache ujian', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final cache = CacheService(prefs);
+      await cache.saveJadwalUjian('111', 'uts', [uji('uts')]);
+      await cache.clearUser('111');
+      expect(cache.getJadwalUjian('111', jenis: 'uts'), isNull);
     });
   });
 

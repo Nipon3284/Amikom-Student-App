@@ -6,12 +6,14 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:html/parser.dart' as html_parser;
 import '../utils/jadwal_parser.dart';
 import '../utils/profile_parser.dart';
+import '../utils/ujian_parser.dart';
 import '../models/app_error.dart';
 import '../models/student_profile.dart';
 import '../models/jadwal_item.dart';
 import '../models/krs_item.dart';
 import '../models/khs_item.dart';
 import '../models/presensi_model.dart';
+import '../models/ujian_item.dart';
 
 class PortalClient {
   static const String baseUrl = 'https://student.amikompurwokerto.ac.id';
@@ -115,6 +117,20 @@ class PortalClient {
       throw AppError(AppErrorType.sessionExpired, 'Sesi portal berakhir');
     }
     return JadwalParser.parse(raw);
+  }
+
+  /// Fetch Jadwal Ujian dari `/akademik/get_jadwal?mod={jenis}`.
+  /// [jenis] = 'uts' | 'uas' | 'skripsi' (nilai 'ujian' TIDAK valid: body kosong).
+  /// Respons berupa JSON; `[]` = belum ada jadwal (sah, bukan error).
+  Future<List<UjianItem>> fetchJadwalUjian({required String jenis}) async {
+    final response =
+        await _dio.get('/akademik/get_jadwal?mod=${jenis.toLowerCase()}');
+    final raw = response.data.toString();
+    if (_looksLikeLoginPage(raw)) {
+      _isAuthed = false;
+      throw AppError(AppErrorType.sessionExpired, 'Sesi portal berakhir');
+    }
+    return UjianParser.parse(raw, jenis: jenis.toLowerCase());
   }
 
   /// Fetch KHS / Nilai for a given academic year and semester

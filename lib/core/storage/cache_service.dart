@@ -4,6 +4,7 @@ import '../models/student_profile.dart';
 import '../models/jadwal_item.dart';
 import '../models/krs_item.dart';
 import '../models/khs_item.dart';
+import '../models/ujian_item.dart';
 
 /// Cache data akademik per NPM dan per periode, dengan metadata
 /// `lastUpdated` agar UI bisa menampilkan kapan data terakhir disinkronkan.
@@ -74,6 +75,28 @@ class CacheService {
 
   DateTime? getJadwalUpdated(String npm) =>
       _read('cache_jadwal_${_sanitize(npm)}').lastUpdatedOrNull;
+
+  // ---- Jadwal Ujian (per jenis) ---------------------------------------
+  Future<void> saveJadwalUjian(String npm, String jenis, List<UjianItem> items) async {
+    _write('cache_ujian_${_sanitize(npm)}_${jenis.toLowerCase()}',
+        items.map((e) => e.toJson()).toList());
+  }
+
+  List<UjianItem>? getJadwalUjian(String npm, {required String jenis}) {
+    final env = _read('cache_ujian_${_sanitize(npm)}_${jenis.toLowerCase()}');
+    if (env.data == null) return null;
+    try {
+      final list = env.data! as List<dynamic>;
+      return list
+          .map((e) => UjianItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DateTime? getJadwalUjianUpdated(String npm, {required String jenis}) =>
+      _read('cache_ujian_${_sanitize(npm)}_${jenis.toLowerCase()}').lastUpdatedOrNull;
 
   // ---- KRS -------------------------------------------------------------
   Future<void> saveKrs(String npm, List<KrsItem> items) async {

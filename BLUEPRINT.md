@@ -434,7 +434,15 @@ Aplikasi mengunduh APK dari GitHub Releases tanpa validasi checksum.
 
 ## 8. Prioritas P1: Perbaikan Fitur Inti
 
-### 8.1 Jadwal ujian
+### 8.1 Jadwal ujian - ✅ DIIMPLEMENTASIKAN (v1.2.0)
+
+Status: selesai 28 Des 2026. Model `UjianItem` + `UjianParser` (dipakai
+`PortalClient.fetchJadwalUjian`), cache per jenis, `ujianUtsProvider`/
+`ujianUasProvider`, halaman `UjianScreen` (tab UTS/UAS, highlight "Hari Ini",
+banner ujian terdekat), entry point: tombol "Ujian" di tab Jadwal + kartu
+"Ujian Terdekat" di dashboard. Test: `test/ujian_parser_test.dart` + cache.
+
+Rancangan awal (arsip):
 
 **Masalah:**
 

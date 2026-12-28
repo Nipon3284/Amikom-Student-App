@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 import '../core/providers/portal_provider.dart';
 import '../core/models/jadwal_item.dart';
 import '../core/models/class_time.dart';
+import '../core/models/ujian_item.dart';
+import 'ujian_screen.dart';
 import '../core/widgets/shimmer_loading.dart';
 import '../core/widgets/status_badge.dart';
 import '../core/widgets/amikom_background.dart';
@@ -458,8 +460,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
             const SizedBox(height: 24),
 
-            // Next Upcoming Class (terdekat) — computed from jam + jam perangkat
+            // Next Upcoming Class (terdekat) - computed from jam + jam perangkat
             _buildNextClassCard(jadwalAsync.value, isDark),
+
+            // Ujian Terdekat - hanya muncul setelah data ujian pernah dimuat
+            _buildNextExamCard(isDark),
 
             // Today's Upcoming Class Widget
             Row(
@@ -812,6 +817,101 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+
+  /// Kartu "Ujian Terdekat" - memakai data ter-cache dari UjianScreen,
+  /// sehingga tidak memicu fetch di dashboard. Disembunyikan jika belum ada data.
+  Widget _buildNextExamCard(bool isDark) {
+    final utsAsync = ref.watch(ujianUtsProvider);
+    final uasAsync = ref.watch(ujianUasProvider);
+
+    final upcoming = <UjianItem>[];
+    utsAsync.whenData((l) => upcoming.addAll(l.where((e) => e.jenis == 'uts')));
+    uasAsync.whenData((l) => upcoming.addAll(l.where((e) => e.jenis == 'uas')));
+    upcoming.retainWhere((e) => !e.isPast(DateTime.now()) && e.tanggalDate != null);
+
+    if (upcoming.isEmpty) return const SizedBox.shrink();
+
+    upcoming.sort((a, b) {
+      final c = a.tanggalDate!.compareTo(b.tanggalDate!);
+      return c != 0 ? c : a.jamMulai.compareTo(b.jamMulai);
+    });
+    final next = upcoming.first;
+    final now = DateTime.now();
+    final isToday =
+        next.tanggalDate!.day == now.day &&
+            next.tanggalDate!.month == now.month &&
+            next.tanggalDate!.year == now.year;
+    final accent = isToday
+        ? AppColors.amikomGold
+        : (isDark ? AppColors.amikomPurpleLight : AppColors.amikomPurple);
+
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const UjianScreen()),
+        );
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: accent.withValues(alpha: 0.5), width: 1.4),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                LucideIcons.pencil,
+                size: 22,
+                color: accent,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isToday ? 'Ujian Hari Ini' : 'Ujian Terdekat',
+                    style: AppTextStyles.caption(isDark),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${next.jenis.toUpperCase()} • ${next.namaMk}',
+                    style: AppTextStyles.titleMedium(isDark).copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${DateFormat('EEE, d MMM').format(next.tanggalDate!)} • ${next.jam} • '
+                    '${next.ruang.isNotEmpty ? next.ruang : 'ruang TBD'}',
+                    style: AppTextStyles.bodySmall(isDark),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              LucideIcons.chevronRight,
+              size: 18,
+              color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildQuickAction({
     required IconData icon,

@@ -13,6 +13,7 @@ import '../core/widgets/shimmer_loading.dart';
 import '../core/widgets/status_badge.dart';
 import '../core/widgets/empty_state_view.dart';
 import 'jadwal/widgets/jadwal_detail_presensi_sheet.dart';
+import 'ujian_screen.dart';
 
 class JadwalScreen extends ConsumerStatefulWidget {
   const JadwalScreen({super.key});
@@ -85,9 +86,12 @@ class _JadwalScreenState extends ConsumerState<JadwalScreen> {
                 ),
               ),
             ),
-            child: SizedBox(
-              height: 38,
-              child: ListView.separated(
+            child: Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 38,
+                    child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: _days.length,
@@ -134,6 +138,62 @@ class _JadwalScreenState extends ConsumerState<JadwalScreen> {
                 },
               ),
             ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Material(
+                color: isDark
+                    ? AppColors.darkSurfaceSubtle
+                    : AppColors.lightSurfaceSubtle,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const UjianScreen()),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.pencil,
+                          size: 15,
+                          color: isDark
+                              ? AppColors.amikomPurpleLight
+                              : AppColors.amikomPurple,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Ujian',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? AppColors.darkTextSecondary
+                                : AppColors.lightTextSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]),
           ),
 
           // Course List View
