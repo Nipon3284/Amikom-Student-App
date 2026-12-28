@@ -7,7 +7,9 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/providers/portal_provider.dart';
+import '../core/models/academic_period.dart';
 import '../core/models/khs_item.dart';
+import '../core/utils/academic_period_helper.dart';
 import '../core/widgets/shimmer_loading.dart';
 import '../core/widgets/status_badge.dart';
 import '../core/widgets/empty_state_view.dart';
@@ -20,14 +22,38 @@ class NilaiScreen extends ConsumerStatefulWidget {
 }
 
 class _NilaiScreenState extends ConsumerState<NilaiScreen> {
-  final List<String> _tahunOptions = ['2024/2025', '2023/2024', '2025/2026'];
-  String _selectedTahun = '2024/2025';
-  int _selectedSemester = 1; // 1 = Gasal, 2 = Genap
+  String _selectedTahun = AcademicPeriodHelper.defaultPeriod(DateTime.now()).tahunAkademik;
+  int _selectedSemester = AcademicPeriodHelper.defaultPeriod(DateTime.now()).semester;
+
+  /// Daftar tahun ajaran dinamis dari provider (bukan hardcode).
+  List<String> get _tahunOptions {
+    final periods = ref.read(academicPeriodProvider.notifier).availablePeriods();
+    final years = <String>[];
+    for (final p in periods) {
+      if (!years.contains(p.tahunAkademik)) years.add(p.tahunAkademik);
+    }
+    return years.isNotEmpty ? years : [_selectedTahun];
+  }
+
+  /// Sinkronkan dropdown dengan periode akademik yang sedang dipilih.
+  void _syncPeriod() {
+    ref.read(academicPeriodProvider.notifier).select(
+          AcademicPeriod(
+            tahunAkademik: _selectedTahun,
+            semester: _selectedSemester,
+          ),
+        );
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final period = ref.read(academicPeriodProvider);
+      setState(() {
+        _selectedTahun = period.tahunAkademik;
+        _selectedSemester = period.semester;
+      });
       _loadData();
     });
   }
@@ -110,6 +136,7 @@ class _NilaiScreenState extends ConsumerState<NilaiScreen> {
                         onChanged: (val) {
                           if (val != null) {
                             setState(() => _selectedTahun = val);
+                            _syncPeriod();
                             _loadData();
                           }
                         },
@@ -140,6 +167,7 @@ class _NilaiScreenState extends ConsumerState<NilaiScreen> {
                               if (_selectedSemester != 1) {
                                 HapticFeedback.selectionClick();
                                 setState(() => _selectedSemester = 1);
+                                _syncPeriod();
                                 _loadData();
                               }
                             },
@@ -170,6 +198,7 @@ class _NilaiScreenState extends ConsumerState<NilaiScreen> {
                               if (_selectedSemester != 2) {
                                 HapticFeedback.selectionClick();
                                 setState(() => _selectedSemester = 2);
+                                _syncPeriod();
                                 _loadData();
                               }
                             },

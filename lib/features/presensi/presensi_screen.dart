@@ -7,7 +7,9 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/providers/portal_provider.dart';
+import '../../core/models/academic_period.dart';
 import '../../core/models/presensi_model.dart';
+import '../../core/utils/academic_period_helper.dart';
 import '../../core/widgets/shimmer_loading.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../core/widgets/empty_state_view.dart';
@@ -23,9 +25,18 @@ class PresensiScreen extends ConsumerStatefulWidget {
 }
 
 class _PresensiScreenState extends ConsumerState<PresensiScreen> {
-  final List<String> _tahunList = ['2026/2027', '2025/2026', '2024/2025'];
-  String _selectedTahun = '2026/2027';
-  int _selectedSemester = 1;
+  String _selectedTahun = AcademicPeriodHelper.defaultPeriod(DateTime.now()).tahunAkademik;
+  int _selectedSemester = AcademicPeriodHelper.defaultPeriod(DateTime.now()).semester;
+
+  /// Daftar tahun ajaran dinamis (bukan hardcode), mengikuti provider akademik.
+  List<String> get _tahunList {
+    final periods = ref.read(academicPeriodProvider.notifier).availablePeriods();
+    final years = <String>[];
+    for (final p in periods) {
+      if (!years.contains(p.tahunAkademik)) years.add(p.tahunAkademik);
+    }
+    return years.isNotEmpty ? years : [_selectedTahun];
+  }
 
   List<Map<String, String>> _courseList = [];
   String? _selectedCourseKey;
@@ -37,7 +48,23 @@ class _PresensiScreenState extends ConsumerState<PresensiScreen> {
   @override
   void initState() {
     super.initState();
-    _initData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final period = ref.read(academicPeriodProvider);
+      setState(() {
+        _selectedTahun = period.tahunAkademik;
+        _selectedSemester = period.semester;
+      });
+      _initData();
+    });
+  }
+
+  void _syncPeriod() {
+    ref.read(academicPeriodProvider.notifier).select(
+          AcademicPeriod(
+            tahunAkademik: _selectedTahun,
+            semester: _selectedSemester,
+          ),
+        );
   }
 
   Future<void> _initData() async {
@@ -274,6 +301,7 @@ class _PresensiScreenState extends ConsumerState<PresensiScreen> {
                                   onChanged: (val) {
                                     if (val != null) {
                                       setState(() => _selectedTahun = val);
+                                      _syncPeriod();
                                       _initData();
                                     }
                                   },
@@ -318,6 +346,7 @@ class _PresensiScreenState extends ConsumerState<PresensiScreen> {
                                   onChanged: (val) {
                                     if (val != null) {
                                       setState(() => _selectedSemester = val);
+                                      _syncPeriod();
                                       _initData();
                                     }
                                   },

@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:html/parser.dart' as html_parser;
+import '../utils/jadwal_parser.dart';
+import '../utils/profile_parser.dart';
+import '../models/app_error.dart';
 import '../models/student_profile.dart';
 import '../models/jadwal_item.dart';
 import '../models/krs_item.dart';
@@ -13,6 +17,25 @@ class PortalClient {
   static const String baseUrl = 'https://student.amikompurwokerto.ac.id';
   late final Dio _dio;
   late final CookieJar _cookieJar;
+
+  /// Sesi masih valid (bukan redirect ke halaman login).
+  bool _isAuthed = true;
+
+  void _markAuthed() => _isAuthed = true;
+
+  bool get isSessionValid => _isAuthed;
+
+  /// Mendeteksi apakah portal mengembalikan halaman login (sesi berakhir).
+  bool _looksLikeLoginPage(String body) {
+    final b = body.toLowerCase();
+    return b.contains('/auth/toenter') ||
+        (b.contains('student service center') && b.contains('enter npm'));
+  }
+
+  /// Log error terstruktur tanpa pernah mencetak password atau cookie.
+  void _log(String tag, AppErrorType type, Object e) {
+    debugPrint('[PortalClient:$tag] ${type.name}: ${AppError.from(e).message}');
+  }
 
   PortalClient({CookieJar? cookieJar}) {
     _cookieJar = cookieJar ?? CookieJar();
@@ -50,8 +73,14 @@ class PortalClient {
       );
 
       final body = response.data.toString().trim();
-      return body == '111';
+      final ok = body == '111';
+      _markAuthed();
+      if (!ok) {
+        debugPrint('[PortalClient:login] kredensial ditolak portal');
+      }
+      return ok;
     } catch (e) {
+      _log('login', AppErrorType.network, e);
       return false;
     }
   }
@@ -59,85 +88,12 @@ class PortalClient {
   /// Scrape Dashboard & Profile details from /main
   Future<StudentProfile> fetchProfile(String npm) async {
     final response = await _dio.get('/main');
-    final document = html_parser.parse(response.data);
-
-    String nama = '';
-    String noHp = '';
-    String email = '';
-    String fakultas = '';
-    String prodi = '';
-    String angkatan = '';
-    String dpa = '';
-    String status = 'Aktif';
-    double ipk = 0.0;
-    int totalSks = 0;
-    int sksSekarang = 0;
-
-    // Parse form groups inside profile panel
-    final formGroups = document.querySelectorAll('.form-horizontal .form-group');
-    for (final fg in formGroups) {
-      final label = fg.querySelector('label.col-sm-4')?.text.trim() ?? '';
-      final valEl = fg.querySelector('label.col-sm-8');
-      String val = valEl?.text.trim() ?? '';
-      if (val.startsWith(':')) {
-        val = val.substring(1).trim();
-      }
-
-      if (label.contains('Nama')) {
-        nama = val;
-      } else if (label.contains('No Hp')) {
-        noHp = val;
-      } else if (label.contains('Email')) {
-        email = val;
-      } else if (label.contains('Fakultas')) {
-        fakultas = val;
-      } else if (label.contains('Prodi')) {
-        prodi = val;
-      } else if (label.contains('Angkatan')) {
-        angkatan = val;
-      } else if (label.contains('Pembimbing')) {
-        dpa = val;
-      }
+    final raw = response.data.toString();
+    if (_looksLikeLoginPage(raw)) {
+      _isAuthed = false;
+      throw AppError(AppErrorType.sessionExpired, 'Sesi portal berakhir');
     }
-
-    // Parse Tile Stats (Total SKS, IPK, SKS Sekarang)
-    final tiles = document.querySelectorAll('.tile-box');
-    for (final tile in tiles) {
-      final header = tile.querySelector('.tile-header')?.text.trim() ?? '';
-      final content = tile.querySelector('.tile-content-wrapper')?.text.trim() ?? '';
-
-      if (header.contains('Total SKS')) {
-        totalSks = int.tryParse(content.replaceAll(RegExp(r'[^0-9]'), '')) ?? totalSks;
-      } else if (header.contains('IPK')) {
-        ipk = double.tryParse(content.trim()) ?? ipk;
-      } else if (header.contains('SKS sekarang')) {
-        sksSekarang = int.tryParse(content.replaceAll(RegExp(r'[^0-9]'), '')) ?? sksSekarang;
-      }
-    }
-
-    // Parse Status
-    final ribbon = document.querySelector('.ribbon .bg-primary');
-    if (ribbon != null) {
-      status = ribbon.text.trim();
-    }
-
-    final fotoUrl = '$baseUrl/foto_siswa/${npm.trim().toUpperCase()}.jpg';
-
-    return StudentProfile(
-      npm: npm.trim().toUpperCase(),
-      nama: nama.isNotEmpty ? nama : 'Mahasiswa Amikom',
-      noHp: noHp,
-      email: email,
-      fakultas: fakultas.isNotEmpty ? fakultas : 'Ilmu Komputer',
-      prodi: prodi.isNotEmpty ? prodi : 'Sistem Informasi S1',
-      angkatan: angkatan.isNotEmpty ? angkatan : '2023',
-      dpa: dpa,
-      fotoUrl: fotoUrl,
-      ipk: ipk,
-      totalSks: totalSks,
-      sksSekarang: sksSekarang,
-      status: status,
-    );
+    return ProfileParser.parse(raw, npm: npm, baseUrl: baseUrl);
   }
 
   /// Fetch Enrolled Course Plan (KRS)
@@ -153,83 +109,12 @@ class PortalClient {
   /// Scrape Jadwal Kuliah table from /akademik/get_jadwal?mod=kuliah
   Future<List<JadwalItem>> fetchJadwal() async {
     final response = await _dio.get('/akademik/get_jadwal?mod=kuliah');
-    final document = html_parser.parse(response.data);
-    final rows = document.querySelectorAll('table.krsTable tr');
-
-    final List<JadwalItem> result = [];
-    int currentNo = 0;
-    String currentKode = '';
-    String currentNamaMk = '';
-    String currentKelas = '';
-    String currentDosen = '';
-    int currentSks = 0;
-    String currentBu = 'B';
-
-    for (final row in rows) {
-      final ths = row.querySelectorAll('th');
-      if (ths.isNotEmpty) continue; // Skip header
-
-      final tds = row.querySelectorAll('td');
-      if (tds.isEmpty) continue;
-
-      // Row with main course data (has rowspan)
-      if (tds.length >= 10) {
-        currentNo = int.tryParse(tds[0].text.trim()) ?? (result.length + 1);
-        currentKode = tds[1].text.trim();
-        final rawMk = tds[2].innerHtml;
-        final mkParts = rawMk.split(RegExp(r'<br\s*/?>', caseSensitive: false));
-        currentNamaMk = html_parser.parse(mkParts[0]).body?.text.trim() ?? tds[2].text.trim();
-        currentKelas = mkParts.length > 1 ? html_parser.parse(mkParts[1]).body?.text.trim() ?? '' : '';
-        currentDosen = tds[3].text.trim();
-        currentSks = int.tryParse(tds[4].text.trim()) ?? 0;
-        currentBu = tds[5].text.trim();
-
-        final tipe = tds[6].text.trim();
-        final hari = tds[7].text.trim();
-        final ruang = tds[8].text.trim();
-        final jam = tds[9].text.trim();
-
-        result.add(
-          JadwalItem(
-            no: currentNo,
-            kodeMk: currentKode,
-            namaMk: currentNamaMk,
-            kelas: currentKelas,
-            dosen: currentDosen,
-            sks: currentSks,
-            statusBu: currentBu,
-            tipe: tipe,
-            hari: hari,
-            ruang: ruang,
-            jam: jam,
-          ),
-        );
-      } else if (tds.length >= 4) {
-        // Secondary row (e.g. Praktek row) inheriting from current course
-        final tipe = tds[0].text.trim();
-        final hari = tds[1].text.trim();
-        final ruang = tds[2].text.trim();
-        final jam = tds[3].text.trim();
-
-        result.add(
-          JadwalItem(
-            no: currentNo,
-            kodeMk: currentKode,
-            namaMk: currentNamaMk,
-            kelas: currentKelas,
-            dosen: currentDosen,
-            sks: currentSks,
-            statusBu: currentBu,
-            tipe: tipe,
-            hari: hari,
-            ruang: ruang,
-            jam: jam,
-          ),
-        );
-      }
+    final raw = response.data.toString();
+    if (_looksLikeLoginPage(raw)) {
+      _isAuthed = false;
+      throw AppError(AppErrorType.sessionExpired, 'Sesi portal berakhir');
     }
-
-    return result;
+    return JadwalParser.parse(raw);
   }
 
   /// Fetch KHS / Nilai for a given academic year and semester
@@ -298,7 +183,9 @@ class PortalClient {
         });
         return list;
       }
-    } catch (_) {}
+    } catch (e) {
+      _log('unvalidated', AppErrorType.parsingFailed, e);
+    }
     return [];
   }
 
@@ -321,7 +208,9 @@ class PortalClient {
         }
       }
       if (list.isNotEmpty) return list;
-    } catch (_) {}
+    } catch (e) {
+      _log('semesters', AppErrorType.parsingFailed, e);
+    }
     return [
       {'value': 1, 'label': 'Ganjil'},
       {'value': 2, 'label': 'Genap'},
@@ -350,7 +239,9 @@ class PortalClient {
         }
       }
       return list;
-    } catch (_) {}
+    } catch (e) {
+      _log('presensiCourses', AppErrorType.parsingFailed, e);
+    }
     return [];
   }
 
@@ -503,6 +394,7 @@ class PortalClient {
         akumulasiNilai: akumulasiNilai,
       );
     } catch (e) {
+      _log('presensiDetails', AppErrorType.parsingFailed, e);
       return PresensiDetailData.empty();
     }
   }
@@ -518,7 +410,9 @@ class PortalClient {
       if (body is Map<String, dynamic>) {
         return PresensiModalDetail.fromJson(body, jenisPilih: jenisPilih);
       }
-    } catch (_) {}
+    } catch (e) {
+      _log('presensiModal', AppErrorType.parsingFailed, e);
+    }
     return null;
   }
 
@@ -556,7 +450,8 @@ class PortalClient {
         return body['status'] == true;
       }
       return false;
-    } catch (_) {
+    } catch (e) {
+      _log('submitValidation', AppErrorType.network, e);
       return false;
     }
   }
@@ -564,7 +459,11 @@ class PortalClient {
   Future<void> logout() async {
     try {
       await _dio.get('/main/logout');
-    } catch (_) {}
+    } catch (e) {
+      // Sesi mungkin sudah berakhir; cukup bersihkan cookie lokal.
+      _log('logout', AppErrorType.sessionExpired, e);
+    }
+    _isAuthed = false;
     await _cookieJar.deleteAll();
   }
 }

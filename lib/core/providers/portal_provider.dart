@@ -4,11 +4,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../network/portal_client.dart';
 import '../storage/secure_storage_service.dart';
 import '../storage/cache_service.dart';
+import '../models/academic_period.dart';
 import '../models/student_profile.dart';
 import '../models/jadwal_item.dart';
 import '../models/krs_item.dart';
 import '../models/khs_item.dart';
 import '../models/presensi_model.dart';
+import '../utils/academic_period_helper.dart';
 
 // Foundation Providers
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -26,6 +28,45 @@ final secureStorageProvider = Provider<SecureStorageService>((ref) {
 
 final portalClientProvider = Provider<PortalClient>((ref) {
   return PortalClient();
+});
+
+// NPM mahasiswa aktif, dipakai untuk memilih cache per akun.
+final authNpmProvider = Provider<String?>((ref) {
+  return ref.watch(authProvider).npm;
+});
+
+// Academic Period Provider: satu sumber kebenaran untuk tahun ajaran + semester.
+class AcademicPeriodNotifier extends StateNotifier<AcademicPeriod> {
+  String _angkatan = '';
+
+  AcademicPeriodNotifier() : super(AcademicPeriodHelper.defaultPeriod(DateTime.now()));
+
+  /// Periode aktif default, dihitung dari tanggal perangkat.
+  AcademicPeriod get defaultPeriod => AcademicPeriodHelper.defaultPeriod(DateTime.now());
+
+  /// Daftar periode yang bisa dipilih (tahun ajaran dari angkatan s.d. periode aktif).
+  List<AcademicPeriod> availablePeriods({DateTime? now}) {
+    final anchor = _angkatan.isNotEmpty ? _angkatan : defaultPeriod.tahunAkademik.substring(0, 4);
+    return AcademicPeriodHelper.buildPeriods(
+      now: now ?? DateTime.now(),
+      angkatan: anchor,
+    );
+  }
+
+  void select(AcademicPeriod period) {
+    state = period;
+  }
+
+  /// Dipanggil setelah profil dimuat agar daftar periode memakai angkatan asli.
+  void refreshFromAngkatan(String angkatan) {
+    _angkatan = angkatan.trim();
+    state = defaultPeriod;
+  }
+}
+
+final academicPeriodProvider =
+    StateNotifierProvider<AcademicPeriodNotifier, AcademicPeriod>((ref) {
+  return AcademicPeriodNotifier();
 });
 
 // Theme Provider
@@ -92,6 +133,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier(this._client, this._secureStorage, this._cache, this._ref)
       : super(AuthState.initial());
 
+  /// Reset seluruh state data akademik agar akun sebelumnya tidak bocor ke akun baru.
+  void resetDataState() {
+    _ref.read(profileNotifierProvider.notifier).reset();
+    _ref.read(jadwalNotifierProvider.notifier).reset();
+    _ref.read(krsNotifierProvider.notifier).reset();
+    _ref.read(khsNotifierProvider.notifier).reset();
+    _ref.read(unvalidatedPresensiProvider.notifier).reset();
+    _ref.read(bottomNavIndexProvider.notifier).state = 0;
+  }
+
   Future<void> checkSavedSession() async {
     state = AuthState.loading();
     final savedNpm = await _secureStorage.getNpm();
@@ -114,6 +165,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> login(String npm, String password, {bool remember = true}) async {
     state = AuthState.loading();
+    // Jika pengguna beralih dari akun sebelumnya, bersihkan state lama lebih dulu.
+    if (state.npm != null && state.npm != npm) {
+      resetDataState();
+    }
     try {
       final success = await _client.login(npm, password);
       if (success) {
@@ -139,9 +194,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     state = AuthState.loading();
+    final npm = state.npm;
     await _client.logout();
     await _secureStorage.clearAll();
-    await _cache.clearAll();
+    if (npm != null) {
+      await _cache.clearUser(npm);
+    }
+    resetDataState();
     state = AuthState.unauthenticated();
   }
 }
@@ -157,13 +216,20 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
 class ProfileNotifier extends StateNotifier<AsyncValue<StudentProfile>> {
   final PortalClient _client;
   final CacheService _cache;
+  final Ref _ref;
 
-  ProfileNotifier(this._client, this._cache) : super(const AsyncValue.loading()) {
-    // Load cached profile immediately
-    final cached = _cache.getProfile();
-    if (cached != null) {
-      state = AsyncValue.data(cached);
+  ProfileNotifier(this._client, this._cache, this._ref) : super(const AsyncValue.loading()) {
+    final npm = _ref.read(authNpmProvider);
+    if (npm != null) {
+      final cached = _cache.getProfile(npm);
+      if (cached != null) {
+        state = AsyncValue.data(cached);
+      }
     }
+  }
+
+  void reset() {
+    state = const AsyncValue.loading();
   }
 
   Future<void> fetch(String npm) async {
@@ -171,37 +237,54 @@ class ProfileNotifier extends StateNotifier<AsyncValue<StudentProfile>> {
       final profile = await _client.fetchProfile(npm);
       await _cache.saveProfile(profile);
       state = AsyncValue.data(profile);
+      // Update periode akademik agar dropdown memakai angkatan asli.
+      _ref.read(academicPeriodProvider.notifier).refreshFromAngkatan(profile.angkatan);
     } catch (e, st) {
       if (!state.hasValue) {
         state = AsyncValue.error(e, st);
       }
     }
   }
+
+  DateTime? get lastUpdated =>
+      _ref.read(authNpmProvider) != null
+          ? _cache.getProfileUpdated(_ref.read(authNpmProvider)!)
+          : null;
 }
 
 final profileNotifierProvider =
     StateNotifierProvider<ProfileNotifier, AsyncValue<StudentProfile>>((ref) {
   final client = ref.watch(portalClientProvider);
   final cache = ref.watch(cacheServiceProvider);
-  return ProfileNotifier(client, cache);
+  return ProfileNotifier(client, cache, ref);
 });
 
 // Jadwal State
 class JadwalNotifier extends StateNotifier<AsyncValue<List<JadwalItem>>> {
   final PortalClient _client;
   final CacheService _cache;
+  final Ref _ref;
 
-  JadwalNotifier(this._client, this._cache) : super(const AsyncValue.loading()) {
-    final cached = _cache.getJadwal();
-    if (cached != null) {
-      state = AsyncValue.data(cached);
+  JadwalNotifier(this._client, this._cache, this._ref) : super(const AsyncValue.loading()) {
+    final npm = _ref.read(authNpmProvider);
+    if (npm != null) {
+      final cached = _cache.getJadwal(npm);
+      if (cached != null) {
+        state = AsyncValue.data(cached);
+      }
     }
   }
 
+  void reset() {
+    state = const AsyncValue.loading();
+  }
+
   Future<void> fetch() async {
+    final npm = _ref.read(authNpmProvider);
+    if (npm == null) return;
     try {
       final items = await _client.fetchJadwal();
-      await _cache.saveJadwal(items);
+      await _cache.saveJadwal(npm, items);
       state = AsyncValue.data(items);
     } catch (e, st) {
       if (!state.hasValue) {
@@ -209,31 +292,47 @@ class JadwalNotifier extends StateNotifier<AsyncValue<List<JadwalItem>>> {
       }
     }
   }
+
+  DateTime? get lastUpdated =>
+      _ref.read(authNpmProvider) != null
+          ? _cache.getJadwalUpdated(_ref.read(authNpmProvider)!)
+          : null;
 }
 
 final jadwalNotifierProvider =
     StateNotifierProvider<JadwalNotifier, AsyncValue<List<JadwalItem>>>((ref) {
   final client = ref.watch(portalClientProvider);
   final cache = ref.watch(cacheServiceProvider);
-  return JadwalNotifier(client, cache);
+  return JadwalNotifier(client, cache, ref);
 });
+
 
 // KRS State
 class KrsNotifier extends StateNotifier<AsyncValue<List<KrsItem>>> {
   final PortalClient _client;
   final CacheService _cache;
+  final Ref _ref;
 
-  KrsNotifier(this._client, this._cache) : super(const AsyncValue.loading()) {
-    final cached = _cache.getKrs();
-    if (cached != null) {
-      state = AsyncValue.data(cached);
+  KrsNotifier(this._client, this._cache, this._ref) : super(const AsyncValue.loading()) {
+    final npm = _ref.read(authNpmProvider);
+    if (npm != null) {
+      final cached = _cache.getKrs(npm);
+      if (cached != null) {
+        state = AsyncValue.data(cached);
+      }
     }
   }
 
+  void reset() {
+    state = const AsyncValue.loading();
+  }
+
   Future<void> fetch() async {
+    final npm = _ref.read(authNpmProvider);
+    if (npm == null) return;
     try {
       final items = await _client.fetchKRS();
-      await _cache.saveKrs(items);
+      await _cache.saveKrs(npm, items);
       state = AsyncValue.data(items);
     } catch (e, st) {
       if (!state.hasValue) {
@@ -247,26 +346,37 @@ final krsNotifierProvider =
     StateNotifierProvider<KrsNotifier, AsyncValue<List<KrsItem>>>((ref) {
   final client = ref.watch(portalClientProvider);
   final cache = ref.watch(cacheServiceProvider);
-  return KrsNotifier(client, cache);
+  return KrsNotifier(client, cache, ref);
 });
 
 // KHS State
 class KhsNotifier extends StateNotifier<AsyncValue<KhsResult>> {
   final PortalClient _client;
   final CacheService _cache;
+  final Ref _ref;
 
-  KhsNotifier(this._client, this._cache) : super(const AsyncValue.loading()) {
-    final cached = _cache.getKhs();
-    if (cached != null) {
-      state = AsyncValue.data(cached);
+  KhsNotifier(this._client, this._cache, this._ref) : super(const AsyncValue.loading()) {
+    final npm = _ref.read(authNpmProvider);
+    final period = _ref.read(academicPeriodProvider);
+    if (npm != null) {
+      final cached = _cache.getKhs(npm, thn: period.tahunAkademik, smt: period.semester);
+      if (cached != null) {
+        state = AsyncValue.data(cached);
+      }
     }
   }
 
+  void reset() {
+    state = const AsyncValue.loading();
+  }
+
   Future<void> fetch({required String thn, required int smt}) async {
+    final npm = _ref.read(authNpmProvider);
+    if (npm == null) return;
     state = const AsyncValue.loading();
     try {
       final khs = await _client.fetchKHS(thn: thn, smt: smt);
-      await _cache.saveKhs(khs);
+      await _cache.saveKhs(npm, khs);
       state = AsyncValue.data(khs);
     } catch (e, st) {
       state = AsyncValue.error(e, st);
@@ -278,7 +388,7 @@ final khsNotifierProvider =
     StateNotifierProvider<KhsNotifier, AsyncValue<KhsResult>>((ref) {
   final client = ref.watch(portalClientProvider);
   final cache = ref.watch(cacheServiceProvider);
-  return KhsNotifier(client, cache);
+  return KhsNotifier(client, cache, ref);
 });
 
 // Unvalidated Presensi State
@@ -286,6 +396,10 @@ class UnvalidatedPresensiNotifier
     extends StateNotifier<AsyncValue<List<UnvalidatedCourse>>> {
   final PortalClient _client;
   UnvalidatedPresensiNotifier(this._client) : super(const AsyncValue.data([]));
+
+  void reset() {
+    state = const AsyncValue.data([]);
+  }
 
   Future<List<UnvalidatedCourse>> check() async {
     state = const AsyncValue.loading();

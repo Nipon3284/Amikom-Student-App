@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../core/network/network_status.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/providers/portal_provider.dart';
@@ -286,20 +287,41 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   trailing: const Icon(LucideIcons.chevronRight, size: 16),
                   onTap: () async {
                     HapticFeedback.lightImpact();
+                    if (!ensureOnline(context, ref,
+                        message: 'Tidak dapat menyinkronkan data saat offline.')) {
+                      return;
+                    }
+                    final messenger = ScaffoldMessenger.of(context);
                     final npm = ref.read(authProvider).npm;
                     if (npm != null) {
                       await ref.read(profileNotifierProvider.notifier).fetch(npm);
                     }
                     await ref.read(jadwalNotifierProvider.notifier).fetch();
                     await ref.read(krsNotifierProvider.notifier).fetch();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Data berhasil disinkronisasi ulang'),
-                          behavior: SnackBarBehavior.floating,
+                    final okUnval = await ref.read(unvalidatedPresensiProvider.notifier).check();
+                    if (!context.mounted) return;
+                    // Refresh KHS untuk periode aktif agar cache ikut tersinkron.
+                    final period = ref.read(academicPeriodProvider);
+                    ref.read(khsNotifierProvider.notifier).fetch(
+                          thn: period.tahunAkademik,
+                          smt: period.semester,
+                        );
+
+                    final hasData = ref.read(jadwalNotifierProvider).hasValue ||
+                        ref.read(krsNotifierProvider).hasValue ||
+                        okUnval.isNotEmpty;
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          hasData
+                              ? 'Data berhasil disinkronisasi ulang'
+                              : 'Sinkronisasi selesai, namun portal tidak mengembalikan data',
                         ),
-                      );
-                    }
+                        behavior: SnackBarBehavior.floating,
+                        backgroundColor:
+                            hasData ? AppColors.success : AppColors.warning,
+                      ),
+                    );
                   },
                 ),
                 const Divider(height: 1),

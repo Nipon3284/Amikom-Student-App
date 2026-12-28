@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    name: Build & Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      - name: Run tests
+        run: flutter test --no-pub
+
+      - name: Build release APK
+        run: flutter build apk --release --no-pub
+
+      - name: Generate SHA-256
+        id: sha
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          HASH=$(sha256sum "$APK" | awk '{print $1}')
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          cp "$APK" "amikom-student-${GITHUB_REF_NAME#v}.apk"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: amikom-student-*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Append SHA-256 to release notes
+        run: |
+          apk="amikom-student-${GITHUB_REF_NAME#v}.apk"
+          notes_file="$(mktemp)"
+          existing="$(gh release view "$GITHUB_REF_NAME" --json body -q .body || true)"
+          {
+            printf '%s\n' "$existing"
+            printf '\n## Verifikasi integritas APK\n\n'
+            printf 'Berkas: `%s`\n' "$apk"
+            printf 'SHA-256: `%s`\n' "${{ steps.sha.outputs.hash }}"
+          } > "$notes_file"
+          gh release edit "$GITHUB_REF_NAME" --notes-file "$notes_file"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

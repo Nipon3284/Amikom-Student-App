@@ -7,7 +7,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/models/jadwal_item.dart';
 import '../../../core/models/presensi_model.dart';
+import '../../../core/models/academic_period.dart';
 import '../../../core/providers/portal_provider.dart';
+import '../../../core/utils/academic_period_helper.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../presensi/presensi_screen.dart';
@@ -32,11 +34,15 @@ class _JadwalDetailPresensiSheetState
   PresensiDetailData? _presensiData;
   String? _resolvedMakulKey;
   String? _errorMessage;
+  AcademicPeriod _period = AcademicPeriodHelper.defaultPeriod(DateTime.now());
 
   @override
   void initState() {
     super.initState();
-    _loadCourseAttendance();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      setState(() => _period = ref.read(academicPeriodProvider));
+      _loadCourseAttendance();
+    });
   }
 
   Future<void> _loadCourseAttendance() async {
@@ -57,10 +63,12 @@ class _JadwalDetailPresensiSheetState
     });
 
     final client = ref.read(portalClientProvider);
+    final thn = _period.tahunAkademik;
+    final smt = _period.semester;
 
     try {
-      // Step 1: Query course list from current semester
-      final courses = await client.fetchPresensiCourses('2026/2027', 1);
+      // Step 1: Query course list dari semester yang sedang dipilih.
+      final courses = await client.fetchPresensiCourses(thn, smt);
 
       // Match by course code or course name
       final match = courses.firstWhere(
@@ -79,8 +87,8 @@ class _JadwalDetailPresensiSheetState
       if (match.isNotEmpty && match['value'] != null) {
         _resolvedMakulKey = match['value'];
         final details = await client.fetchPresensiDetails(
-          thnAkademik: '2026/2027',
-          semester: 1,
+          thnAkademik: thn,
+          semester: smt,
           makulKey: _resolvedMakulKey!,
         );
 
@@ -94,7 +102,8 @@ class _JadwalDetailPresensiSheetState
         if (mounted) {
           setState(() {
             _isLoading = false;
-            _errorMessage = 'Rekap presensi belum tersedia untuk mata kuliah ini.';
+            _errorMessage =
+                'Rekap presensi belum tersedia untuk $thn (${_period.labelSemester}). Gunakan tombol "Ganti Periode" di bawah bila semester berbeda.';
           });
         }
       }
@@ -106,6 +115,18 @@ class _JadwalDetailPresensiSheetState
         });
       }
     }
+  }
+
+  /// Beralih ke semester berikutnya (1↔2) dalam periode yang sama, lalu muat ulang.
+  void _toggleSemester() {
+    final nextSmt = _period.semester == 1 ? 2 : 1;
+    final next = AcademicPeriod(
+      tahunAkademik: _period.tahunAkademik,
+      semester: nextSmt,
+    );
+    ref.read(academicPeriodProvider.notifier).select(next);
+    setState(() => _period = next);
+    _loadCourseAttendance();
   }
 
   void _copyClassInfo() {
@@ -399,7 +420,31 @@ class _JadwalDetailPresensiSheetState
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Periode: $_period',
+                      style: AppTextStyles.caption(isDark),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: _isLoading ? null : _toggleSemester,
+                      icon: const Icon(LucideIcons.arrowUpDown, size: 14),
+                      label: const Text('Ganti Periode'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
 
                 // Attendance Content
                 if (_isLoading) ...[

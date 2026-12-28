@@ -5,92 +5,145 @@ import '../models/jadwal_item.dart';
 import '../models/krs_item.dart';
 import '../models/khs_item.dart';
 
+/// Cache data akademik per NPM dan per periode, dengan metadata
+/// `lastUpdated` agar UI bisa menampilkan kapan data terakhir disinkronkan.
 class CacheService {
   final SharedPreferences _prefs;
 
   CacheService(this._prefs);
 
-  static const String _keyProfile = 'cache_profile';
-  static const String _keyJadwal = 'cache_jadwal';
-  static const String _keyKrs = 'cache_krs';
-  static const String _keyKhs = 'cache_khs';
   static const String _keyThemeMode = 'app_theme_mode';
 
-  // Profile Cache
-  Future<void> saveProfile(StudentProfile profile) async {
-    await _prefs.setString(_keyProfile, jsonEncode(profile.toJson()));
+  static String _sanitize(String npm) {
+    final clean = npm.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '_');
+    return clean.isEmpty ? 'anon' : clean;
   }
 
-  StudentProfile? getProfile() {
-    final raw = _prefs.getString(_keyProfile);
-    if (raw == null) return null;
+  // ---- Envelope helper -------------------------------------------------
+  String? _write(String key, Object value) {
+    final envelope = {'data': value, 'lastUpdated': DateTime.now().toIso8601String()};
+    _prefs.setString(key, jsonEncode(envelope));
+    return key;
+  }
+
+  _EnvelopeRaw _read(String key) {
+    final raw = _prefs.getString(key);
+    if (raw == null) return const _EnvelopeRaw.empty();
     try {
-      return StudentProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final ts = DateTime.tryParse(map['lastUpdated'] as String? ?? '') ?? DateTime.now();
+      return _EnvelopeRaw(map['data'], ts);
+    } catch (_) {
+      return const _EnvelopeRaw.empty();
+    }
+  }
+
+  // ---- Profile ---------------------------------------------------------
+  Future<void> saveProfile(StudentProfile profile) async {
+    _write('cache_profile_${_sanitize(profile.npm)}', profile.toJson());
+  }
+
+  StudentProfile? getProfile(String npm) {
+    final env = _read('cache_profile_${_sanitize(npm)}');
+    if (env.data == null) return null;
+    try {
+      return StudentProfile.fromJson(env.data! as Map<String, dynamic>);
     } catch (_) {
       return null;
     }
   }
 
-  // Jadwal Cache
-  Future<void> saveJadwal(List<JadwalItem> items) async {
-    final list = items.map((e) => e.toJson()).toList();
-    await _prefs.setString(_keyJadwal, jsonEncode(list));
+  DateTime? getProfileUpdated(String npm) =>
+      _read('cache_profile_${_sanitize(npm)}').lastUpdatedOrNull;
+
+  // ---- Jadwal ----------------------------------------------------------
+  Future<void> saveJadwal(String npm, List<JadwalItem> items) async {
+    _write('cache_jadwal_${_sanitize(npm)}', items.map((e) => e.toJson()).toList());
   }
 
-  List<JadwalItem>? getJadwal() {
-    final raw = _prefs.getString(_keyJadwal);
-    if (raw == null) return null;
+  List<JadwalItem>? getJadwal(String npm) {
+    final env = _read('cache_jadwal_${_sanitize(npm)}');
+    if (env.data == null) return null;
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
+      final list = env.data! as List<dynamic>;
       return list.map((e) => JadwalItem.fromJson(e as Map<String, dynamic>)).toList();
     } catch (_) {
       return null;
     }
   }
 
-  // KRS Cache
-  Future<void> saveKrs(List<KrsItem> items) async {
-    final list = items.map((e) => e.toJson()).toList();
-    await _prefs.setString(_keyKrs, jsonEncode(list));
+  DateTime? getJadwalUpdated(String npm) =>
+      _read('cache_jadwal_${_sanitize(npm)}').lastUpdatedOrNull;
+
+  // ---- KRS -------------------------------------------------------------
+  Future<void> saveKrs(String npm, List<KrsItem> items) async {
+    _write('cache_krs_${_sanitize(npm)}', items.map((e) => e.toJson()).toList());
   }
 
-  List<KrsItem>? getKrs() {
-    final raw = _prefs.getString(_keyKrs);
-    if (raw == null) return null;
+  List<KrsItem>? getKrs(String npm) {
+    final env = _read('cache_krs_${_sanitize(npm)}');
+    if (env.data == null) return null;
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
+      final list = env.data! as List<dynamic>;
       return list.map((e) => KrsItem.fromJson(e as Map<String, dynamic>)).toList();
     } catch (_) {
       return null;
     }
   }
 
-  // KHS Cache
-  Future<void> saveKhs(KhsResult khs) async {
-    await _prefs.setString(_keyKhs, jsonEncode(khs.toJson()));
+  // ---- KHS (per tahun + semester) -------------------------------------
+  String _khsKey(String npm, String thn, int smt) =>
+      'cache_khs_${_sanitize(npm)}_${thn}_$smt';
+
+  Future<void> saveKhs(String npm, KhsResult khs) async {
+    _write(_khsKey(npm, khs.tahunAkademik, khs.semester), khs.toJson());
   }
 
-  KhsResult? getKhs() {
-    final raw = _prefs.getString(_keyKhs);
-    if (raw == null) return null;
+  KhsResult? getKhs(String npm, {required String thn, required int smt}) {
+    final env = _read(_khsKey(npm, thn, smt));
+    if (env.data == null) return null;
     try {
-      return KhsResult.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      return KhsResult.fromJson(env.data! as Map<String, dynamic>);
     } catch (_) {
       return null;
     }
   }
 
-  // Theme Mode
-  Future<void> setThemeMode(String mode) async {
-    await _prefs.setString(_keyThemeMode, mode);
-  }
+  // ---- Theme Mode ------------------------------------------------------
+  Future<void> setThemeMode(String mode) async =>
+      _prefs.setString(_keyThemeMode, mode);
 
   String getThemeMode() => _prefs.getString(_keyThemeMode) ?? 'system';
 
-  Future<void> clearAll() async {
-    await _prefs.remove(_keyProfile);
-    await _prefs.remove(_keyJadwal);
-    await _prefs.remove(_keyKrs);
-    await _prefs.remove(_keyKhs);
+  // ---- Per-user cleanup ------------------------------------------------
+  /// Menghapus semua cache milik [npm] (dipanggil saat logout).
+  Future<void> clearUser(String npm) async {
+    final prefix = _sanitize(npm);
+    final keys = _prefs
+        .getKeys()
+        .where((k) => k.startsWith('cache_') && k.contains(prefix))
+        .toList();
+    for (final k in keys) {
+      await _prefs.remove(k);
+    }
   }
+
+  /// Hapus semua cache akademik (key tema tidak ikut terhapus).
+  Future<void> clearAll() async {
+    final keys = _prefs.getKeys().where((k) => k.startsWith('cache_')).toList();
+    for (final k in keys) {
+      await _prefs.remove(k);
+    }
+  }
+}
+
+/// Struktur pembungkus hasil baca (data + lastUpdated).
+class _EnvelopeRaw {
+  final Object? data;
+  final DateTime? _lastUpdated;
+
+  const _EnvelopeRaw(this.data, this._lastUpdated);
+  const _EnvelopeRaw.empty() : this(null, null);
+
+  DateTime? get lastUpdatedOrNull => _lastUpdated;
 }

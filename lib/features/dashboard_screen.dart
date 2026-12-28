@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
+import 'package:intl/intl.dart';
 import '../core/providers/portal_provider.dart';
+import '../core/models/jadwal_item.dart';
+import '../core/models/class_time.dart';
 import '../core/widgets/shimmer_loading.dart';
 import '../core/widgets/status_badge.dart';
 import '../core/widgets/amikom_background.dart';
@@ -455,8 +458,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
             const SizedBox(height: 24),
 
+            // Next Upcoming Class (terdekat) — computed from jam + jam perangkat
+            _buildNextClassCard(jadwalAsync.value, isDark),
+
             // Today's Upcoming Class Widget
-            Text('Jadwal Kuliah Hari Ini', style: AppTextStyles.titleMedium(isDark)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                    'Jadwal Kuliah Hari Ini',
+                    style: AppTextStyles.titleMedium(isDark)),
+                if (ref.read(jadwalNotifierProvider.notifier).lastUpdated != null)
+                  Text(
+                    'Terakhir ${DateFormat.Hm().format(ref.read(jadwalNotifierProvider.notifier).lastUpdated!)}',
+                    style: AppTextStyles.caption(isDark),
+                  ),
+              ],
+            ),
             const SizedBox(height: 12),
             jadwalAsync.when(
               data: (items) {
@@ -682,6 +700,118 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ),
   );
 }
+
+  /// Kartu ringkas "Kelas Berikutnya" berdasarkan jam kuliah hari ini dan jam perangkat.
+  /// Mengembalikan [SizedBox.shrink] jika tidak ada data yang perlu ditampilkan.
+  Widget _buildNextClassCard(List<JadwalItem>? items, bool isDark) {
+    if (items == null) return const SizedBox.shrink();
+
+    const dayNames = ['SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU', 'MINGGU'];
+    final now = DateTime.now();
+    final currentDay = dayNames[now.weekday - 1];
+
+    final today = items
+        .where((e) => e.hari.toUpperCase() == currentDay)
+        .map((e) => (item: e, time: ClassTimeParser.tryParse(e.jam)))
+        .where((x) => x.time != null)
+        .toList();
+
+    if (today.isEmpty) return const SizedBox.shrink();
+
+    // Kelas yang paling relevan: yang sedang berlangsung, atau yang akan datang terdekat.
+    JadwalItem? bestItem;
+    ClassStatusInfo? bestStatus;
+    for (final entry in today) {
+      final status = ClassTimeParser.statusNow(entry.time!, now);
+      if (bestItem == null ||
+          status.status == ClassStatus.inProgress ||
+          (bestStatus?.status == ClassStatus.upcoming &&
+              status.status == ClassStatus.upcoming &&
+              status.startInMinutes < (bestStatus?.startInMinutes ?? 9999))) {
+        bestItem = entry.item;
+        bestStatus = status;
+      }
+      if (status.status == ClassStatus.inProgress) break;
+    }
+
+    if (bestItem == null || bestStatus == null) {
+      return const SizedBox.shrink();
+    }
+
+    final accent = bestStatus.status == ClassStatus.inProgress
+        ? AppColors.success
+        : (isDark ? AppColors.amikomPurpleLight : AppColors.amikomPurple);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: accent.withValues(alpha: 0.5),
+          width: 1.4,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              bestStatus.status == ClassStatus.finished
+                  ? LucideIcons.checkCircle2
+                  : LucideIcons.clock,
+              size: 22,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bestStatus.status == ClassStatus.inProgress
+                      ? 'Kelas Sedang Berlangsung'
+                      : 'Kelas Berikutnya',
+                  style: AppTextStyles.caption(isDark),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  bestItem.namaMk,
+                  style: AppTextStyles.titleMedium(isDark).copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  bestItem.ruang.isNotEmpty
+                      ? bestItem.ruang
+                      : 'Ruang belum ditentukan',
+                  style: AppTextStyles.bodySmall(isDark),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  bestStatus.countdownLabel,
+                  style: AppTextStyles.labelBold(isDark).copyWith(
+                    fontSize: 12,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
 
   Widget _buildQuickAction({
     required IconData icon,
