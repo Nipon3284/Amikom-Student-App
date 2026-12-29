@@ -1168,11 +1168,26 @@ Job:
 2. `flutter pub get`;
 3. `flutter analyze`;
 4. `flutter test`;
-5. build APK release;
-6. generate SHA-256;
-7. buat GitHub Release;
-8. upload APK;
-9. tulis SHA-256 ke release notes.
+5. pulihkan keystore signing dari secret (base64);
+6. build APK release (ditandatangani key rilis, **bukan** debug);
+7. generate SHA-256;
+8. buat GitHub Release + upload APK;
+9. tulis SHA-256 ke release notes (dipakai app untuk verifikasi integritas);
+10. hapus artefak signing.
+
+**Prasyarat (set 4 secret di repo, satu kali):**
+
+| Secret | Isi |
+|---|---|
+| `KEYSTORE_BASE64` | isi `release.jks` di-encode base64 (`certutil -encode` / `base64 -w0`) |
+| `KEYSTORE_PASSWORD` | password store keystore |
+| `KEY_ALIAS` | alias kunci (cth. `amikom-release`) |
+| `KEY_PASSWORD` | password kunci (sama dengan store untuk PKCS12) |
+
+Tanpa secret ini workflow **gagal dengan sengaja** (fail-fast) — lebih baik
+rilis tertunda daripada APK debug-signed ter-publish. Keystore lokal disimpan
+di `android/app/release.jks` (di-gitignore); `android/key.properties` berisi
+kredensial untuk build lokal/`flutter run`.
 
 Contoh release notes:
 
