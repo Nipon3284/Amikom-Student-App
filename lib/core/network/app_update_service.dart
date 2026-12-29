@@ -1,9 +1,11 @@
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/app_update_info.dart';
+import '../utils/apk_integrity_verifier.dart';
 
 class AppUpdateService {
   static const String repoOwner = 'Nipon3284';
@@ -57,14 +59,23 @@ class AppUpdateService {
   }
 
   /// Checks if APK for this version is already completely downloaded locally
+  /// and its SHA-256 matches the hash published in the release notes.
+  /// File yang tidak terverifikasi dihapus agar diunduh ulang.
   Future<File?> getExistingDownloadedApk(AppUpdateInfo info) async {
     try {
       final file = await getTargetApkFile(info);
       if (await file.exists()) {
         final fileLength = await file.length();
-        if (info.apkSize > 0 && fileLength == info.apkSize) {
-          return file;
+        if (info.apkSize > 0 && fileLength != info.apkSize) return null;
+        final integrity = await ApkIntegrityVerifier.verify(
+          file: file,
+          releaseNotes: info.releaseNotes,
+        );
+        if (integrity == ApkIntegrity.mismatch) {
+          await file.delete();
+          return null;
         }
+        return file;
       }
     } catch (_) {}
     return null;

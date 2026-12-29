@@ -1,8 +1,22 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Muat kredensial signing dari android/key.properties.
+// File ini TIDAK boleh masuk git (sudah di-gitignore); lihat key.properties.example.
+// Untuk CI, file yang sama direkonstruksi dari GitHub Actions secret
+// (lihat .github/workflows/release.yml).
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        load(FileInputStream(keystorePropertiesFile))
+    }
 }
 
 android {
@@ -30,11 +44,36 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keystoreProperties.size > 0) {
+            create("release") {
+                storeFile = rootProject.file(
+                    keystoreProperties.getProperty("storeFile") ?: "release.jks"
+                )
+                storePassword =
+                    keystoreProperties.getProperty("storePassword") ?: ""
+                keyAlias = keystoreProperties.getProperty("keyAlias") ?: ""
+                keyPassword =
+                    keystoreProperties.getProperty("keyPassword") ?: ""
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // GAGAL (fail-fast) jika key release tidak tersedia, sehingga tidak
+            // ada kemungkinan APK debug-signed yang ter-publish sebagai rilis.
+            if (keystoreProperties.size == 0 ||
+                keystoreProperties.getProperty("storePassword").isNullOrBlank()
+            ) {
+                throw GradleException(
+                    "Kredensial signing release belum lengkap. Salin " +
+                        "android/key.properties.example menjadi android/key.properties " +
+                        "dan isi nilainya. Untuk CI, set secret KEYSTORE_BASE64, " +
+                        "KEYSTORE_PASSWORD, KEY_ALIAS, dan KEY_PASSWORD."
+                )
+            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

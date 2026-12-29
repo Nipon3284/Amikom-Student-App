@@ -30,6 +30,8 @@ class AppUpdateDialog extends ConsumerWidget {
 
     final isDownloading = updateState.status == UpdateStatus.downloading;
     final isReadyToInstall = updateState.status == UpdateStatus.readyToInstall;
+    final isErrored = updateState.status == UpdateStatus.error &&
+        updateState.errorMessage != null;
 
     return PopScope(
       canPop: !isDownloading,
@@ -222,14 +224,43 @@ class AppUpdateDialog extends ConsumerWidget {
                   ),
                   child: Row(
                     children: [
-                      const Icon(LucideIcons.checkCircle, size: 18, color: AppColors.successText),
+                      const Icon(LucideIcons.shieldCheck, size: 18, color: AppColors.successText),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Berkas siap dipasang di perangkat.',
+                          'Integritas terverifikasi (SHA-256). Siap dipasang.',
                           style: AppTextStyles.caption(isDark).copyWith(
                             color: AppColors.successText,
                             fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
+
+              // Error notice (mis. verifikasi integritas SHA-256 gagal)
+              if (isErrored) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(LucideIcons.shieldAlert, size: 18, color: AppColors.dangerText),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          updateState.errorMessage!,
+                          style: AppTextStyles.caption(isDark).copyWith(
+                            color: AppColors.dangerText,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
                           ),
                         ),
                       ),

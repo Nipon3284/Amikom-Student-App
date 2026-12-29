@@ -1,0 +1,7 @@
+# Template untuk android/key.properties (JANGAN commit file aslinya).
+# Salin file ini menjadi android/key.properties dan isi nilainya.
+# build.gradle.kts TIDAK akan berjalan tanpa file ini (fail-fast).
+storeFile=app/release.jks
+storePassword=GANTI_DENGAN_PASSWORD_KEYSTORE
+keyAlias=amikom-release
+keyPassword=GANTI_DENGAN_PASSWORD_KEY

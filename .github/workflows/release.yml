@@ -33,6 +33,27 @@ jobs:
       - name: Run tests
         run: flutter test --no-pub
 
+      # --- Signing: keystore disimpan sebagai secret base64 di GitHub. ---
+      # Siapkan sekali (di mesin lokal):
+      #   base64 -w0 android/app/release.jks > keystore.b64
+      # Lalu set secret: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS,
+      # KEY_PASSWORD. build.gradle.kts GAGAL jika salah satu tidak ada.
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 belum diset. Rilis GAGAL dengan sengaja (fail-fast) agar tidak ada APK debug-signed yang ter-publish."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          printf 'storeFile=app/release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+          chmod 600 android/app/release.jks android/key.properties
+
       - name: Build release APK
         run: flutter build apk --release --no-pub
 
@@ -52,6 +73,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Hash juga disertakan di release notes agar app bisa memverifikasi
+      # integritas APK terunduh (lihat ApkIntegrityVerifier).
       - name: Append SHA-256 to release notes
         run: |
           apk="amikom-student-${GITHUB_REF_NAME#v}.apk"
@@ -66,3 +89,8 @@ jobs:
           gh release edit "$GITHUB_REF_NAME" --notes-file "$notes_file"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean signing artifacts
+        if: always()
+        run: |
+          rm -f android/app/release.jks android/key.properties

@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/app_update_info.dart';
 import '../network/app_update_service.dart';
+import '../utils/apk_integrity_verifier.dart';
 
 enum UpdateStatus {
   idle,
@@ -126,9 +129,25 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
     final info = state.updateInfo;
     if (info == null || info.downloadUrl.isEmpty) return;
 
-    // If already downloaded and ready to install
+    // If already downloaded and ready to install — tetap verifikasi dulu,
+    // hash bisa saja berubah karena rilis di-edit.
     if (state.status == UpdateStatus.readyToInstall &&
         state.downloadedFilePath != null) {
+      final integrity = await ApkIntegrityVerifier.verify(
+        file: File(state.downloadedFilePath!),
+        releaseNotes: info.releaseNotes,
+      );
+      if (integrity == ApkIntegrity.mismatch) {
+        await File(state.downloadedFilePath!).delete();
+        state = state.copyWith(
+          status: UpdateStatus.error,
+          downloadedFilePath: null,
+          errorMessage:
+              'Integritas APK gagal diverifikasi (SHA-256 tidak cocok). '
+              'Unduhan dibatalkan; unduh ulang untuk mencoba lagi.',
+        );
+        return;
+      }
       await installApk();
       return;
     }
@@ -155,6 +174,26 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
           );
         },
       );
+
+      // Verifikasi integritas APK terhadap SHA-256 di release notes sebelum
+      // installer dipanggil. Mismatch = potensi tamper: jangan pernah install.
+      final integrity = await ApkIntegrityVerifier.verify(
+        file: File(filePath),
+        releaseNotes: info.releaseNotes,
+      );
+      if (integrity == ApkIntegrity.mismatch) {
+        await File(filePath).delete();
+        state = state.copyWith(
+          status: UpdateStatus.error,
+          downloadedFilePath: null,
+          downloadProgress: 0.0,
+          errorMessage:
+              'Integritas APK gagal diverifikasi (SHA-256 tidak cocok dengan '
+              'yang dipublikasikan di rilis GitHub). Unduhan dibatalkan. '
+              'Hubungi pengembang untuk memastikan APK asli.',
+        );
+        return;
+      }
 
       state = state.copyWith(
         status: UpdateStatus.readyToInstall,

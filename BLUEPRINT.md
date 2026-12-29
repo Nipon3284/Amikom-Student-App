@@ -411,9 +411,27 @@ Contoh pesan:
 
 ---
 
-### 7.5 Validasi keamanan update APK
+### 7.5 Validasi keamanan update APK — ✅ SELESAI (v1.3.0)
 
-**Masalah:**
+Implementasi (29 Des 2026):
+
+- `ApkIntegrityVerifier` (`lib/core/utils/apk_integrity_verifier.dart`): hitung
+  SHA-256 APK terunduh (baca per chunk 64 KB) lalu bandingkan dengan hash dari
+  release notes. Status: `ok` / `mismatch` / `notPublished`.
+- `AppUpdateNotifier`: APK dengan hash **tidak cocok DITOLAK dan dihapus**
+  (sebelum & sesudah memakai cache). APK tanpa hash dipublikasi tetap diizinkan
+  (HTTPS, `notPublished`).
+- `AppUpdateService.getExistingDownloadedApk`: APK ter-cache kini diverifikasi
+  juga sebelum langsung dipakai (hash bisa berubah bila rilis di-edit).
+- Test: `test/apk_integrity_test.dart` (6 test).
+- **Signing release**: keystore PKCS12 `android/app/release.jks` +
+  `android/key.properties` (di-gitignore; contoh di `key.properties.example`).
+  `build.gradle.kts` **fail-fast** bila kredensial hilang — tidak mungkin
+  rilis ter-signing debug key. Workflow release membaca keystore dari secret
+  base64 `KEYSTORE_BASE64` + `KEYSTORE_PASSWORD` + `KEY_ALIAS` + `KEY_PASSWORD`,
+  lalu membersihkan artefak signing setelah selesai.
+
+**Masalah (sebelumnya):**
 
 Aplikasi mengunduh APK dari GitHub Releases tanpa validasi checksum.
 
