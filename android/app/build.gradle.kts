@@ -19,6 +19,12 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// Hanya build RELEASE yang wajib punya kredensial signing. Build debug
+// (mis. job CI) tetap jalan tanpa key.properties.
+val isReleaseBuild = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
+}
+
 android {
     namespace = "id.ac.amikompurwokerto.amikom_student"
     compileSdk = flutter.compileSdkVersion
@@ -63,17 +69,20 @@ android {
         release {
             // GAGAL (fail-fast) jika key release tidak tersedia, sehingga tidak
             // ada kemungkinan APK debug-signed yang ter-publish sebagai rilis.
-            if (keystoreProperties.size == 0 ||
+            val missingSigning = keystoreProperties.size == 0 ||
                 keystoreProperties.getProperty("storePassword").isNullOrBlank()
-            ) {
-                throw GradleException(
-                    "Kredensial signing release belum lengkap. Salin " +
-                        "android/key.properties.example menjadi android/key.properties " +
-                        "dan isi nilainya. Untuk CI, set secret KEYSTORE_BASE64, " +
-                        "KEYSTORE_PASSWORD, KEY_ALIAS, dan KEY_PASSWORD."
-                )
+            if (missingSigning) {
+                if (isReleaseBuild) {
+                    throw GradleException(
+                        "Kredensial signing release belum lengkap. Salin " +
+                            "android/key.properties.example menjadi android/key.properties " +
+                            "dan isi nilainya. Untuk CI, set secret KEYSTORE_BASE64, " +
+                            "KEYSTORE_PASSWORD, KEY_ALIAS, dan KEY_PASSWORD."
+                    )
+                }
+            } else {
+                signingConfig = signingConfigs.getByName("release")
             }
-            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
