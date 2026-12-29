@@ -178,7 +178,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Gunakan NPM dan password portal Student Service Center Amikom Purwokerto',
+                    'Gunakan NIM dan password portal Student Service Center Amikom Purwokerto',
                     style: AppTextStyles.bodyMedium(isDark),
                   ),
                   const SizedBox(height: 32),
@@ -218,7 +218,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ],
 
                   // NPM Field
-                  Text('NPM Mahasiswa', style: AppTextStyles.labelBold(isDark)),
+                  Text('NIM', style: AppTextStyles.labelBold(isDark)),
                   const SizedBox(height: 8),
                   TextFormField(
                     controller: _npmController,
@@ -226,7 +226,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     textCapitalization: TextCapitalization.characters,
                     style: AppTextStyles.bodyLarge(isDark),
                     decoration: InputDecoration(
-                      hintText: 'Contoh: 23SA21A088',
+                      hintText: 'Masukkan NIM',
                       prefixIcon: const Icon(LucideIcons.user, size: 18),
                       suffixIcon: _npmController.text.isNotEmpty
                           ? IconButton(
@@ -237,7 +237,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     validator: (val) {
                       if (val == null || val.trim().isEmpty) {
-                        return 'NPM tidak boleh kosong';
+                        return 'NIM tidak boleh kosong';
                       }
                       return null;
                     },

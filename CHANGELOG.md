@@ -4,6 +4,12 @@ Semua perubahan penting pada proyek ini tercatat di file ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/),
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.1] - 2026-12-29
+
+### Diubah
+- Halaman login: label & placeholder NPM diganti **NIM**; contoh
+  "Contoh: 23SA21A088" dihapus.
+
 ## [1.3.0] - 2026-12-29
 
 ### Ditambah
