@@ -37,6 +37,12 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 ### Prasyarat rilis
 - Set 4 secret GitHub (lihat `BLUEPRINT.md` bagian 15.2) sebelum membuat tag `v*`.
 
+### Catatan migrasi
+- APK v1.0.0 ditandatangani debug key; mulai v1.3.0 ditandatangani release key.
+  Pengguna v1.0.0 perlu **uninstall sekali** sebelum memasang v1.3.0 (Android
+  menolak update lintas-signature: "paket bentrok"). Setelah itu update
+  in-app berjalan normal.
+
 ## [1.2.0] - 2026-12-28
 
 ### Ditambah

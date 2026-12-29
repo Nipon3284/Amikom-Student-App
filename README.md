@@ -94,6 +94,8 @@ Bagi pengguna yang ingin langsung memasang aplikasi di perangkat Android tanpa p
 4. Lanjutkan proses pemasangan hingga selesai.
 5. Buka aplikasi **Amikom Student**, lalu masuk menggunakan NPM dan kata sandi portal akademik Anda.
 
+> **Catatan migrasi dari v1.0.0:** rilis v1.0.0 ditandatangani dengan *debug key*, sedangkan mulai v1.3.0 APK ditandatangani dengan *release key*. Jika pemasangan v1.3.0 di atas v1.0.0 gagal dengan pesan **"Aplikasi tidak diinstal karena paket ini bentrok dengan paket yang sudah ada"**, *uninstall* dulu aplikasi versi lama, lalu pasang ulang v1.3.0. Ini **hanya terjadi sekali** — pembaruan setelahnya (v1.3.0 ke versi lebih baru) bisa di-install langsung dari dalam aplikasi tanpa uninstall.
+
 ---
 
 ## Panduan Pengembangan & Kompilasi Sumber
